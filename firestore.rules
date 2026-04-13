@@ -1,0 +1,195 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId} (Firebase Auth UID)
+    // Fields:
+    //   - name: string (required)
+    //   - email: string (required, email format)
+    //   - role: string (required, ['client', 'architect'])
+    //   - photoURL: string (optional)
+    //
+    // Collection: projects
+    // Document ID: {projectId}
+    // Fields:
+    //   - name: string (required)
+    //   - clientId: string (required, UID of client)
+    //   - architectId: string (required, UID of architect)
+    //   - currentStage: string (required)
+    //   - progress: number (required)
+    //   - location: string (optional)
+    //   - startDate: timestamp (optional)
+    //   - estCompletion: timestamp (optional)
+    //   - createdAt: timestamp (required)
+    //
+    // Subcollections: updates, payments, approvals, documents
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && 
+             request.auth.token.email == "vishnuranjith12@gmail.com" && 
+             request.auth.token.email_verified == true;
+    }
+
+    function isArchitect() {
+      return isAuthenticated() && (
+        isAdmin() || 
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'architect' || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner'))
+      );
+    }
+
+    function isProjectMember(projectId) {
+      return isAuthenticated() && (
+        isAdmin() || 
+        get(/databases/$(database)/documents/projects/$(projectId)).data.clientId == request.auth.uid || 
+        get(/databases/$(database)/documents/projects/$(projectId)).data.architectId == request.auth.uid || 
+        (get(/databases/$(database)/documents/projects/$(projectId)).data.keys().contains('ownerId') && get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid)
+      );
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidUrl(url) {
+      return url is string && (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['name', 'email', 'role']) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 100 &&
+             isValidEmail(data.email) &&
+             data.role in ['client', 'architect', 'owner'];
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['name', 'clientId', 'currentStage', 'progress', 'createdAt']) &&
+             (data.keys().contains('architectId') || data.keys().contains('ownerId')) &&
+             data.name is string && data.name.size() > 0 && data.name.size() < 200 &&
+             data.clientId is string &&
+             data.currentStage is string &&
+             data.progress is number && data.progress >= 0 && data.progress <= 100 &&
+             (data.createdAt is timestamp || data.createdAt == request.time);
+    }
+
+    function isValidUpdate(data) {
+      return data.keys().hasAll(['projectId', 'mediaUrl', 'mediaType', 'note', 'stage', 'createdAt']) &&
+             data.projectId is string &&
+             isValidUrl(data.mediaUrl) &&
+             data.mediaType in ['photo', 'video'] &&
+             data.note is string && data.note.size() <= 2000 &&
+             data.stage is string &&
+             (data.createdAt is timestamp || data.createdAt == request.time);
+    }
+
+    function isValidPayment(data) {
+      return data.keys().hasAll(['projectId', 'amount', 'status', 'linkedStage']) &&
+             data.projectId is string &&
+             data.amount is number && data.amount >= 0 &&
+             data.status in ['pending', 'paid', 'upcoming'] &&
+             data.linkedStage is string;
+    }
+
+    function isValidApproval(data) {
+      return data.keys().hasAll(['projectId', 'item', 'status']) &&
+             data.projectId is string &&
+             data.item is string &&
+             data.status in ['approved', 'pending', 'rejected'];
+    }
+
+    function isValidDocument(data) {
+      return data.keys().hasAll(['projectId', 'name', 'url', 'category']) &&
+             data.projectId is string &&
+             data.name is string &&
+             isValidUrl(data.url) &&
+             data.category in ['plans', 'elevations', 'approvals'];
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if (isOwner(userId) || isAdmin()) && isValidUser(request.resource.data) && 
+                      (isAdmin() || request.resource.data.role == resource.data.role);
+    }
+
+    match /projects/{projectId} {
+      allow read: if isAuthenticated() && (
+        isAdmin() ||
+        request.auth.uid == resource.data.clientId || 
+        request.auth.uid == resource.data.architectId ||
+        (resource.data.keys().contains('ownerId') && request.auth.uid == resource.data.ownerId)
+      );
+      allow create: if isArchitect() && isValidProject(request.resource.data) && 
+                      (
+                        (request.resource.data.keys().contains('architectId') && request.resource.data.architectId == request.auth.uid) ||
+                        (request.resource.data.keys().contains('ownerId') && request.resource.data.ownerId == request.auth.uid)
+                      );
+      allow update: if isArchitect() && isValidProject(request.resource.data) && 
+                      (
+                        isAdmin() ||
+                        (resource.data.keys().contains('architectId') && resource.data.architectId == request.auth.uid) ||
+                        (resource.data.keys().contains('ownerId') && resource.data.ownerId == request.auth.uid)
+                      ) &&
+                      (
+                        isAdmin() ||
+                        (
+                          (!request.resource.data.keys().contains('architectId') || !resource.data.keys().contains('architectId') || request.resource.data.architectId == resource.data.architectId) &&
+                          (!request.resource.data.keys().contains('ownerId') || !resource.data.keys().contains('ownerId') || request.resource.data.ownerId == resource.data.ownerId)
+                        )
+                      );
+      
+      match /updates/{updateId} {
+        allow read: if isProjectMember(projectId);
+        allow create: if isArchitect() && isValidUpdate(request.resource.data) && 
+                        isProjectMember(projectId);
+        allow delete: if isArchitect() && isProjectMember(projectId);
+      }
+
+      match /payments/{paymentId} {
+        allow read: if isProjectMember(projectId);
+        allow write: if isArchitect() && isValidPayment(request.resource.data) && 
+                        isProjectMember(projectId);
+      }
+
+      match /approvals/{approvalId} {
+        allow read: if isProjectMember(projectId);
+        // Architect creates/updates, Client updates status
+        allow create: if isArchitect() && isValidApproval(request.resource.data) && 
+                        isProjectMember(projectId);
+        allow update: if isProjectMember(projectId) && isValidApproval(request.resource.data);
+      }
+
+      match /documents/{docId} {
+        allow read: if isProjectMember(projectId);
+        allow write: if isArchitect() && isValidDocument(request.resource.data) && 
+                        isProjectMember(projectId);
+      }
+    }
+  }
+}

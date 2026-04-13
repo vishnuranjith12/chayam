@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "App user profile",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "email": { "type": "string", "format": "email" },
+        "role": { "type": "string", "enum": ["client", "architect"] },
+        "photoURL": { "type": "string" }
+      },
+      "required": ["name", "email", "role"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Architecture project being tracked",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "clientId": { "type": "string" },
+        "architectId": { "type": "string" },
+        "currentStage": { "type": "string" },
+        "progress": { "type": "number" },
+        "location": { "type": "string" },
+        "startDate": { "type": "string", "format": "date-time" },
+        "estCompletion": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "clientId", "architectId", "currentStage"]
+    },
+    "Update": {
+      "title": "Update",
+      "description": "A construction progress update",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "mediaUrl": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["photo", "video"] },
+        "note": { "type": "string" },
+        "stage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "mediaUrl", "mediaType", "note", "stage", "createdAt"]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Project payment record",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "paid", "upcoming"] },
+        "linkedStage": { "type": "string" },
+        "dueDate": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "amount", "status", "linkedStage"]
+    },
+    "Approval": {
+      "title": "Approval",
+      "description": "Client approval request",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "item": { "type": "string" },
+        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "comments": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "item", "status"]
+    },
+    "Document": {
+      "title": "Document",
+      "description": "Project document/PDF",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string" },
+        "name": { "type": "string" },
+        "url": { "type": "string" },
+        "category": { "type": "string", "enum": ["plans", "elevations", "approvals"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["projectId", "name", "url", "category"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "User profiles"
+    },
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Architecture projects"
+    },
+    "/projects/{projectId}/updates/{updateId}": {
+      "schema": "Update",
+      "description": "Progress updates for a project"
+    },
+    "/projects/{projectId}/payments/{paymentId}": {
+      "schema": "Payment",
+      "description": "Payment records"
+    },
+    "/projects/{projectId}/approvals/{approvalId}": {
+      "schema": "Approval",
+      "description": "Approval requests"
+    },
+    "/projects/{projectId}/documents/{docId}": {
+      "schema": "Document",
+      "description": "Project documents"
+    }
+  }
+}
